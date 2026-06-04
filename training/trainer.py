@@ -108,7 +108,12 @@ class Trainer:
         self.checkpoint_mode = ckpt_cfg.get("mode", "max")
         self.checkpoint_min_delta = ckpt_cfg.get("min_delta", 0.001)
 
-        self.history: Dict[str, list] = {"train_loss": [], "val_loss": [], "val_acc": []}
+        self.history: Dict[str, list] = {
+            "train_loss": [],
+            "train_acc": [],
+            "val_loss": [],
+            "val_acc": [],
+        }
         self.best_checkpoint_score = (
             float("-inf") if self.checkpoint_mode == "max" else float("inf")
         )
@@ -141,9 +146,11 @@ class Trainer:
             return val_acc
         return val_loss
 
-    def train_epoch(self, loader: DataLoader) -> float:
+    def train_epoch(self, loader: DataLoader) -> Tuple[float, float]:
         self.model.train()
         total_loss = 0.0
+        correct = 0
+        total = 0
         for x, y in tqdm(loader, desc="Train", leave=False):
             x, y = x.to(self.device), y.to(self.device)
             self.optimizer.zero_grad()
@@ -163,8 +170,12 @@ class Trainer:
             self.scaler.step(self.optimizer)
             self.scaler.update()
             total_loss += loss.item() * x.size(0)
+            preds = logits.argmax(dim=1)
+            correct += (preds == y).sum().item()
+            total += y.size(0)
 
-        return total_loss / len(loader.dataset)
+        n = len(loader.dataset)
+        return total_loss / n, correct / total
 
     @torch.no_grad()
     def validate(self, loader: DataLoader) -> Tuple[float, float]:
@@ -194,17 +205,18 @@ class Trainer:
         self.checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
 
         for epoch in range(1, num_epochs + 1):
-            train_loss = self.train_epoch(train_loader)
+            train_loss, train_acc = self.train_epoch(train_loader)
             val_loss, val_acc = self.validate(val_loader)
             self.scheduler.step()
 
             self.history["train_loss"].append(train_loss)
+            self.history["train_acc"].append(train_acc)
             self.history["val_loss"].append(val_loss)
             self.history["val_acc"].append(val_acc)
 
             msg = (
                 f"Epoch {epoch}/{num_epochs} | "
-                f"Train Loss: {train_loss:.4f} | "
+                f"Train Loss: {train_loss:.4f} | Train Acc: {train_acc:.4f} | "
                 f"Val Loss: {val_loss:.4f} | Val Acc: {val_acc:.4f}"
             )
             if self.logger:

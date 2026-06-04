@@ -8,6 +8,8 @@ import numpy as np
 import torch
 import torch.nn as nn
 
+from utils.figure import FIGURE_DPI
+
 
 class GradCAM:
     """
@@ -96,7 +98,7 @@ class GradCAM:
         plt.xticks(rotation=45)
         plt.tight_layout()
         Path(save_path).parent.mkdir(parents=True, exist_ok=True)
-        plt.savefig(save_path, dpi=150)
+        plt.savefig(save_path, dpi=FIGURE_DPI)
         plt.close()
 
     def cleanup(self) -> None:

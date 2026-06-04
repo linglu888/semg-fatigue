@@ -10,14 +10,16 @@ data:
 
 # Preprocessing
 preprocessing:
-  outlier_removal:
+  outlier_removal:  #3.0σ异常值剔除
     enabled: true
     n_std: 3.0
   bandpass:
+    enabled: false    #false关闭带通
     lowcut: 20
     highcut: 495
     order: 4
   notch:
+    enabled: false    #false关闭陷波
     freq: 50
     optional_freq: 60
     quality: 30
@@ -43,53 +45,112 @@ features:
   fusion: true
 
 # Model
+# model:
+#   name: "CNNLSTMAttention"
+#   cnn:
+#     channels: [64, 128]  # [32, 64, 128][16, 32, 64]
+#     kernel_size: 7
+#     dropout: 0.1  #0.1
+#   attention:
+#     type: "CBAM"  # SE or CBAM
+#     reduction: 4
+#   lstm:
+#     hidden_size: 128
+#     num_layers: 2
+#     bidirectional: true
+#     dropout: 0.3  #0.3
+#   circular:
+#     enabled: true  # false: 关闭环形融合，8通道信号直接进入CNN
+#     method: circular_padding  # circular_padding | spatial_attention | graph | none
+#   num_classes: 5
+
+# # Training
+# training:
+#   device: cuda  # cuda, cpu, or auto
+#   cuda_device: 0
+#   batch_size: 64 #32
+#   num_epochs: 300  #100
+#   learning_rate: 0.001  #0.001
+#   weight_decay: 0.0001
+#   use_class_weights: true
+#   loss:
+#     type: ordinal  # cross_entropy or ordinal，ordinal用于有序分类
+#     ordinal_weight: 0.3  # 有序分类的权重
+#   augmentation:   #数据增强
+#     enabled: false
+#     noise_std: 0.05
+#     scale_range: [0.9, 1.1]
+#     time_shift_max: 50
+#     channel_drop_prob: 0.1
+#   min_epochs: 30
+#   checkpoint:
+#     metric: val_acc  # val_acc or val_loss
+#     mode: max        # max for val_acc, min for val_loss
+#     min_delta: 0.005
+#   # early_stopping:
+#   #   metric: val_acc  # val_acc or val_loss
+#   #   mode: max        # max for val_acc, min for val_loss
+#   #   patience: 30
+#   #   min_delta: 0.0001 #0.005
+#   mixed_precision: true
+#   gradient_clip: 1.0
+#   num_workers: 0
+#   seed: 42
 model:
   name: "CNNLSTMAttention"
   cnn:
-    channels: [64, 128]  # [32, 64, 128][16, 32, 64]
-    kernel_size: 7
-    dropout: 0.1  #0.1
+    channels: [64, 128]
+    kernel_size: 5
+    dropout: 0.15  #0.2
+
   attention:
-    type: "CBAM"  # SE or CBAM
-    reduction: 4
+    type: "CBAM"
+    reduction: 8  #8
+
   lstm:
-    hidden_size: 128
-    num_layers: 2
+    hidden_size: 96  #96
+    num_layers: 1
     bidirectional: true
-    dropout: 0.3  #0.3
+    dropout: 0.0
+
   circular:
-    enabled: true  # false: 关闭环形融合，8通道信号直接进入CNN
-    method: circular_padding  # circular_padding | spatial_attention | graph | none
+    enabled: true
+    method: circular_padding
+
   num_classes: 5
 
-# Training
 training:
-  device: cuda  # cuda, cpu, or auto
+  device: cuda
   cuda_device: 0
-  batch_size: 64 #32
-  num_epochs: 300  #100
-  learning_rate: 0.001
-  weight_decay: 0.0001
+  batch_size: 64
+  num_epochs: 300
+  learning_rate: 0.001  #0.001
+  weight_decay: 0.0005  #0.0005
   use_class_weights: true
+
   loss:
-    type: ordinal  # cross_entropy or ordinal，ordinal用于有序分类
-    ordinal_weight: 0.3  # 有序分类的权重
-  augmentation:   #数据增强
-    enabled: false
-    noise_std: 0.05
-    scale_range: [0.9, 1.1]
-    time_shift_max: 50
-    channel_drop_prob: 0.1
-  min_epochs: 30
+    type: cross_entropy
+
+  augmentation:
+    enabled: true
+    noise_std: 0.01
+    scale_range: [0.98, 1.02]
+    time_shift_max: 10
+    channel_drop_prob: 0.02
+
+  min_epochs: 80
+
   checkpoint:
-    metric: val_acc  # val_acc or val_loss
-    mode: max        # max for val_acc, min for val_loss
-    min_delta: 0.005
-  # early_stopping:
-  #   metric: val_acc  # val_acc or val_loss
-  #   mode: max        # max for val_acc, min for val_loss
-  #   patience: 30
-  #   min_delta: 0.0001 #0.005
+    metric: val_acc
+    mode: max
+    min_delta: 0.0005   #0.001
+
+  early_stopping:
+    metric: val_acc
+    mode: max
+    patience: 100   #60
+    min_delta: 0.0005   #0.001
+
   mixed_precision: true
   gradient_clip: 1.0
   num_workers: 0

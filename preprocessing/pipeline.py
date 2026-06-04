@@ -48,22 +48,30 @@ class PreprocessingPipeline:
 
     def bandpass_filter(self, signal: np.ndarray) -> np.ndarray:
         """Butterworth bandpass filter (20-450 Hz)."""
-        low = self.config["bandpass"]["lowcut"]
-        high = self.config["bandpass"]["highcut"]
-        order = self.config["bandpass"]["order"]
+        cfg = self.config.get("bandpass", {})
+        if not cfg.get("enabled", True):
+            return signal
+
+        low = cfg["lowcut"]
+        high = cfg["highcut"]
+        order = cfg["order"]
         nyq = 0.5 * self.sampling_rate
         b, a = butter(order, [low / nyq, high / nyq], btype="band")
         return filtfilt(b, a, signal, axis=0)
 
     def notch_filter(self, signal: np.ndarray) -> np.ndarray:
         """Notch filter for powerline interference (50/60 Hz)."""
-        freq = self.config["notch"]["freq"]
-        q = self.config["notch"]["quality"]
+        cfg = self.config.get("notch", {})
+        if not cfg.get("enabled", True):
+            return signal
+
+        freq = cfg["freq"]
+        q = cfg["quality"]
         w0 = freq / (0.5 * self.sampling_rate)
         b, a = iirnotch(w0, q)
         filtered = filtfilt(b, a, signal, axis=0)
 
-        optional_freq = self.config["notch"].get("optional_freq")
+        optional_freq = cfg.get("optional_freq")
         if optional_freq and optional_freq != freq:
             w0_opt = optional_freq / (0.5 * self.sampling_rate)
             b2, a2 = iirnotch(w0_opt, q)

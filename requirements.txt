@@ -9,3 +9,4 @@ PyWavelets>=1.4.0
 PyYAML>=6.0
 tqdm>=4.65.0
 shap>=0.42.0
+plotly>=5.0.0

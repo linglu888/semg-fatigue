@@ -21,6 +21,8 @@ from sklearn.preprocessing import label_binarize
 from torch.utils.data import DataLoader
 from tqdm import tqdm
 
+from utils.figure import FIGURE_DPI
+
 
 def compute_metrics(
     y_true: np.ndarray,
@@ -80,6 +82,48 @@ def evaluate_model(
     return metrics, y_true, y_pred, y_prob
 
 
+def plot_window_rpe_distribution(
+    samples,
+    save_path: str,
+    num_classes: int = 5,
+    title: str = "Window Count by RPE Level (0-4)",
+) -> None:
+    """Bar chart of window counts per RPE/fatigue level with count labels on bars."""
+    from collections import Counter
+
+    counts = Counter(int(s[1]) for s in samples)
+    levels = list(range(num_classes))
+    values = [counts.get(level, 0) for level in levels]
+
+    plt.figure(figsize=(8, 6))
+    colors = plt.cm.Blues(np.linspace(0.45, 0.85, num_classes))
+    bars = plt.bar([str(level) for level in levels], values, color=colors, edgecolor="#333333", linewidth=0.6)
+
+    plt.xlabel("RPE")
+    plt.ylabel("Window Count")
+    plt.title(title)
+    plt.xticks(levels, [str(level) for level in levels])
+    ymax = max(values) if values else 1
+    plt.ylim(0, ymax * 1.12 if ymax > 0 else 1)
+
+    for bar, value in zip(bars, values):
+        plt.text(
+            bar.get_x() + bar.get_width() / 2,
+            bar.get_height(),
+            str(value),
+            ha="center",
+            va="bottom",
+            fontsize=11,
+            fontweight="bold",
+        )
+
+    plt.grid(True, axis="y", alpha=0.3)
+    plt.tight_layout()
+    Path(save_path).parent.mkdir(parents=True, exist_ok=True)
+    plt.savefig(save_path, dpi=FIGURE_DPI)
+    plt.close()
+
+
 def plot_training_history(history: dict, save_path: str) -> None:
     """Plot loss and accuracy curves."""
     fig, axes = plt.subplots(1, 2, figsize=(12, 4))
@@ -92,6 +136,8 @@ def plot_training_history(history: dict, save_path: str) -> None:
     axes[0].legend()
     axes[0].grid(True, alpha=0.3)
 
+    if "train_acc" in history:
+        axes[1].plot(history["train_acc"], label="Train Accuracy", color="blue")
     axes[1].plot(history["val_acc"], label="Val Accuracy", color="green")
     axes[1].set_xlabel("Epoch")
     axes[1].set_ylabel("Accuracy")
@@ -101,7 +147,7 @@ def plot_training_history(history: dict, save_path: str) -> None:
 
     plt.tight_layout()
     Path(save_path).parent.mkdir(parents=True, exist_ok=True)
-    plt.savefig(save_path, dpi=150)
+    plt.savefig(save_path, dpi=FIGURE_DPI)
     plt.close()
 
 
@@ -128,7 +174,7 @@ def plot_confusion_matrix(
     plt.title("Confusion Matrix")
     plt.tight_layout()
     Path(save_path).parent.mkdir(parents=True, exist_ok=True)
-    plt.savefig(save_path, dpi=150)
+    plt.savefig(save_path, dpi=FIGURE_DPI)
     plt.close()
 
 
@@ -157,5 +203,5 @@ def plot_roc_curves(
     plt.grid(True, alpha=0.3)
     plt.tight_layout()
     Path(save_path).parent.mkdir(parents=True, exist_ok=True)
-    plt.savefig(save_path, dpi=150)
+    plt.savefig(save_path, dpi=FIGURE_DPI)
     plt.close()

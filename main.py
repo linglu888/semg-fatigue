@@ -18,6 +18,10 @@ Usage:
 
     python main.py --mode subject_independent --test_subject 9
 
+    python main.py --no-bandpass          # 关闭带通滤波
+
+    python main.py --no-notch --no-bandpass  # 关闭陷波与带通
+
 """
 
 
@@ -60,6 +64,8 @@ from evaluation.metrics import (
 
     plot_training_history,
 
+    plot_window_rpe_distribution,
+
 )
 
 from model import build_model, describe_circular_fusion
@@ -92,6 +98,24 @@ from utils.seed import set_seed
 
 
 
+def _format_filter_status(enabled: bool, detail: str) -> str:
+    """Format preprocessing step on/off status for console output."""
+    return f"{'开启' if enabled else '关闭'} ({detail})" if enabled else "关闭"
+
+
+def _apply_preprocessing_cli_overrides(config: dict, args) -> None:
+    """Apply CLI flags that override bandpass/notch enabled state in config."""
+    preproc = config.setdefault("preprocessing", {})
+    if getattr(args, "no_bandpass", False):
+        preproc.setdefault("bandpass", {})["enabled"] = False
+    if getattr(args, "no_notch", False):
+        preproc.setdefault("notch", {})["enabled"] = False
+    if getattr(args, "bandpass", False):
+        preproc.setdefault("bandpass", {})["enabled"] = True
+    if getattr(args, "notch", False):
+        preproc.setdefault("notch", {})["enabled"] = True
+
+
 def preprocess_and_split(df, config, mode, test_subject=None):
 
     """
@@ -113,16 +137,22 @@ def preprocess_and_split(df, config, mode, test_subject=None):
 
 
     preproc_cfg = config["preprocessing"]
+    bandpass_cfg = preproc_cfg.get("bandpass", {})
+    notch_cfg = preproc_cfg.get("notch", {})
+    bandpass_on = bandpass_cfg.get("enabled", True)
+    notch_on = notch_cfg.get("enabled", True)
 
     print("      预处理流程:")
 
     print(f"        1. 异常值剔除: ±{preproc_cfg.get('outlier_removal', {}).get('n_std', 3)}σ")
 
-    print(f"        2. 带通滤波  : {preproc_cfg['bandpass']['lowcut']}-"
+    bandpass_detail = f"{bandpass_cfg.get('lowcut', 20)}-{bandpass_cfg.get('highcut', 495)} Hz"
+    print(f"        2. 带通滤波  : {_format_filter_status(bandpass_on, bandpass_detail)}")
 
-          f"{preproc_cfg['bandpass']['highcut']} Hz")
-
-    print(f"        3. 陷波滤波  : {preproc_cfg['notch']['freq']} Hz")
+    notch_detail = f"{notch_cfg.get('freq', 50)} Hz"
+    if notch_on and notch_cfg.get("optional_freq"):
+        notch_detail += f", {notch_cfg['optional_freq']} Hz"
+    print(f"        3. 陷波滤波  : {_format_filter_status(notch_on, notch_detail)}")
 
     print(f"        4. 全波整流  : {'开启' if preproc_cfg.get('rectification', True) else '关闭'}")
 
@@ -214,7 +244,7 @@ def preprocess_and_split(df, config, mode, test_subject=None):
 
 
 
-    return train_samples, val_samples, test_samples, scaler_stats, loso_subject
+    return train_samples, val_samples, test_samples, scaler_stats, loso_subject, all_windows
 
 
 
@@ -378,7 +408,7 @@ def run_pipeline(config, mode, test_subject=None):
 
     print(f"[2/6] 数据预处理与窗口级划分 (mode={mode})...")
 
-    train_samples, val_samples, test_samples, scaler_stats, loso_subject = (
+    train_samples, val_samples, test_samples, scaler_stats, loso_subject, all_windows = (
 
         preprocess_and_split(df, config, mode, test_subject)
 
@@ -387,6 +417,20 @@ def run_pipeline(config, mode, test_subject=None):
     if loso_subject is not None:
 
         print(f"      LOSO 测试受试者: {loso_subject}")
+
+    dist_path = output_dir / "window_rpe_distribution.png"
+
+    plot_window_rpe_distribution(
+
+        all_windows,
+
+        str(dist_path),
+
+        num_classes=config["data"]["num_classes"],
+
+    )
+
+    print(f"      窗口-RPE 分布图已保存: {dist_path}")
 
 
 
@@ -589,14 +633,31 @@ def main():
 
     )
 
+    parser.add_argument(
+        "--no-bandpass",
+        action="store_true",
+        help="关闭带通滤波（覆盖 config.yaml 中 preprocessing.bandpass.enabled）",
+    )
+    parser.add_argument(
+        "--no-notch",
+        action="store_true",
+        help="关闭陷波滤波（覆盖 config.yaml 中 preprocessing.notch.enabled）",
+    )
+    parser.add_argument(
+        "--bandpass",
+        action="store_true",
+        help="强制开启带通滤波",
+    )
+    parser.add_argument(
+        "--notch",
+        action="store_true",
+        help="强制开启陷波滤波",
+    )
     args = parser.parse_args()
 
-
-
     try:
-
         config = load_config(args.config)
-
+        _apply_preprocessing_cli_overrides(config, args)
         mode = args.mode or config["validation"]["mode"]
 
         run_pipeline(config, mode, args.test_subject)
