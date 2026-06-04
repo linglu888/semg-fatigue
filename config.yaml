@@ -1,0 +1,116 @@
+# sEMG Fatigue Classification Configuration
+
+# Dataset
+data:
+  root_dir: "D:/4-OYMotion/oym8CHWave_V1.1-2-g217108b/oym8CHWave_V1.1-2-g217108b/弯举样本/弯举分割后/raw_data"
+  num_channels: 8
+  sampling_rate: 1000
+  num_classes: 5
+  channel_names: ["CH1", "CH2", "CH3", "CH4", "CH5", "CH6", "CH7", "CH8"]
+
+# Preprocessing
+preprocessing:
+  outlier_removal:
+    enabled: true
+    n_std: 3.0
+  bandpass:
+    lowcut: 20
+    highcut: 495
+    order: 4
+  notch:
+    freq: 50
+    optional_freq: 60
+    quality: 30
+  rectification: true
+  normalization: "zscore"  # zscore, minmax, robust
+  subject_normalization:
+    enabled: false  # true: per-subject z-score; false: global scaler on train windows
+
+# Segmentation
+segmentation:
+  window_length_ms: 2000
+  overlap_ratio: 0.5
+  # Derived: window_length=1000 samples, stride=500 samples at 1000 Hz
+
+# Feature mode: "raw" or "feature"
+input_mode: "raw"
+
+# Feature extraction (when input_mode=feature)
+features:
+  time_domain: ["RMS", "MAV", "IEMG", "WL", "ZC", "SSC", "VAR"]
+  freq_domain: ["MNF", "MDF", "MPF", "TotalPower"]
+  time_freq: ["WaveletEnergy"]
+  fusion: true
+
+# Model
+model:
+  name: "CNNLSTMAttention"
+  cnn:
+    channels: [64, 128]  # [32, 64, 128][16, 32, 64]
+    kernel_size: 7
+    dropout: 0.1  #0.1
+  attention:
+    type: "CBAM"  # SE or CBAM
+    reduction: 4
+  lstm:
+    hidden_size: 128
+    num_layers: 2
+    bidirectional: true
+    dropout: 0.3  #0.3
+  circular:
+    enabled: true  # false: 关闭环形融合，8通道信号直接进入CNN
+    method: circular_padding  # circular_padding | spatial_attention | graph | none
+  num_classes: 5
+
+# Training
+training:
+  device: cuda  # cuda, cpu, or auto
+  cuda_device: 0
+  batch_size: 64 #32
+  num_epochs: 300  #100
+  learning_rate: 0.001
+  weight_decay: 0.0001
+  use_class_weights: true
+  loss:
+    type: ordinal  # cross_entropy or ordinal，ordinal用于有序分类
+    ordinal_weight: 0.3  # 有序分类的权重
+  augmentation:   #数据增强
+    enabled: false
+    noise_std: 0.05
+    scale_range: [0.9, 1.1]
+    time_shift_max: 50
+    channel_drop_prob: 0.1
+  min_epochs: 30
+  checkpoint:
+    metric: val_acc  # val_acc or val_loss
+    mode: max        # max for val_acc, min for val_loss
+    min_delta: 0.005
+  # early_stopping:
+  #   metric: val_acc  # val_acc or val_loss
+  #   mode: max        # max for val_acc, min for val_loss
+  #   patience: 30
+  #   min_delta: 0.0001 #0.005
+  mixed_precision: true
+  gradient_clip: 1.0
+  num_workers: 0
+  seed: 42
+
+# Validation
+validation:
+  mode: "subject_dependent"  # subject_dependent or subject_independent (LOSO)
+  train_ratio: 0.7
+  val_ratio: 0.15
+  test_ratio: 0.15
+  balance_classes: true  # undersample to equal count per fatigue level before split
+
+# Paths
+paths:
+  checkpoint_dir: "checkpoints"
+  output_dir: "outputs"
+  log_dir: "logs"
+  best_model: "checkpoints/best_model.pth"
+
+# Explainability
+explainability:
+  gradcam: true
+  shap: false
