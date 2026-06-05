@@ -175,3 +175,61 @@ paths:
 explainability:
   gradcam: true
   shap: false
+
+# Multi-model comparison experiment
+experiment:
+  run_all_models: false
+  models:
+    #- "1D-CNN"
+    #- "CNN-LSTM"
+    #- "CNN-GRU"
+    - "TCN"
+    #- "InceptionTime"
+    #- "CNN-Transformer"
+    #- "CNN-LSTM-CBAM"
+models_config:
+  "1D-CNN":
+    cnn_channels: [64, 128, 128]
+    kernel_size: 5
+    dropout: 0.15
+
+  "CNN-LSTM":
+    cnn_channels: [64, 128]
+    kernel_size: 5
+    hidden_size: 96
+    num_layers: 1
+    bidirectional: true
+    dropout: 0.15
+
+  "CNN-GRU":
+    cnn_channels: [64, 128]
+    kernel_size: 5
+    hidden_size: 96
+    num_layers: 1
+    bidirectional: true
+    dropout: 0.15
+
+  "TCN":
+    num_channels: [64, 96]  #64, 96
+    kernel_size: 5
+    dilations: [1, 2]
+    dropout: 0.15
+
+  "InceptionTime":
+    num_blocks: 3
+    out_channels: 32
+    bottleneck_channels: 32
+    kernel_sizes: [9, 19, 39]
+    dropout: 0.15
+
+  "CNN-Transformer":
+    cnn_channels: [64, 128]
+    kernel_size: 5
+    d_model: 128
+    nhead: 4
+    num_layers: 1
+    dim_feedforward: 256
+    dropout: 0.15
+
+  "CNN-LSTM-CBAM":
+    use_existing_config: true
