@@ -1,7 +1,8 @@
 """Configuration loader."""
 
+import copy
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, List, Optional
 
 import yaml
 
@@ -16,3 +17,8 @@ def load_config(config_path: str = "config.yaml") -> Dict[str, Any]:
         config = yaml.safe_load(f)
 
     return config
+
+
+def deep_copy_config(config: dict) -> dict:
+    """Return a deep copy of a config dict."""
+    return copy.deepcopy(config)

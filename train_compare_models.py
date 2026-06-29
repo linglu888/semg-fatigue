@@ -9,15 +9,17 @@ import argparse
 import copy
 import sys
 from pathlib import Path
+from typing import Optional
 
 import torch
 
 from dataset import build_file_index
+from evaluation.cross_rate_summary import save_cross_sampling_rate_summary
 from evaluation.comparison_metrics import (
     aggregate_confusion_metrics,
     aggregate_models_metrics,
+    compute_averaged_confusion_metrics,
     compute_extended_metrics,
-    compute_per_class_confusion_metrics,
     save_confusion_matrix_csv,
 )
 from evaluation.metrics import evaluate_model
@@ -30,6 +32,7 @@ from utils.device import format_device, get_device
 from utils.io_utils import save_metrics_json
 from utils.logger import get_logger
 from utils.plotting import plot_comparison_confusion_matrix, plot_paper_validation_curves
+from utils.sampling_rate import format_sampling_rate_banner, list_sampling_rate_configs
 from utils.seed import set_seed
 
 
@@ -108,6 +111,12 @@ def train_single_model(
 
     metrics_json = {
         "model": model_name,
+        "sampling_rate_hz": config.get("_sampling_rate_hz", config["data"]["sampling_rate"]),
+        "window_length_samples": int(
+            config["segmentation"]["window_length_ms"]
+            * config["data"]["sampling_rate"]
+            / 1000
+        ),
         "best_epoch": trainer.best_epoch,
         "best_val_acc": float(trainer.best_val_acc),
         "test_acc": test_metrics["accuracy"],
@@ -126,6 +135,7 @@ def train_single_model(
 
     summary_row = {
         "model": model_name,
+        "sampling_rate_hz": config.get("_sampling_rate_hz", config["data"]["sampling_rate"]),
         "accuracy": test_metrics["accuracy"],
         "precision_macro": test_metrics["precision_macro"],
         "recall_macro": test_metrics["recall_macro"],
@@ -136,7 +146,7 @@ def train_single_model(
         "best_val_acc": float(trainer.best_val_acc),
         "best_epoch": trainer.best_epoch,
     }
-    per_class_rows = compute_per_class_confusion_metrics(cm, model_name)
+    confusion_summary = compute_averaged_confusion_metrics(cm, model_name)
 
     print(
         f"  Test Acc: {test_metrics['accuracy']:.4f} | "
@@ -146,22 +156,26 @@ def train_single_model(
 
     return {
         "summary": summary_row,
-        "per_class": per_class_rows,
+        "confusion_summary": confusion_summary,
         "model_dir": model_dir,
         "history": history,
     }
 
 
 def run_comparison(config: dict, mode: str, test_subject=None):
-    """Run full multi-model comparison pipeline."""
+    """Run full multi-model comparison pipeline for one sampling-rate config."""
     set_seed(config["training"]["seed"])
-    logger = get_logger("compare", config["paths"]["log_dir"])
+    hz = config.get("_sampling_rate_hz", config["data"]["sampling_rate"])
+    logger = get_logger(f"compare_sr{hz}", config["paths"]["log_dir"])
     device = get_device(config)
 
     output_root = Path(config["paths"]["output_dir"]) / "model_comparison"
     output_root.mkdir(parents=True, exist_ok=True)
 
     model_names = list_comparison_models(config)
+    print(f"\n{'#' * 70}")
+    print(format_sampling_rate_banner(hz, config))
+    print(f"{'#' * 70}")
     print(f"Models to train ({len(model_names)}): {model_names}")
 
     print("\n[1/3] Preparing dataset (shared split for all models)...")
@@ -177,7 +191,7 @@ def run_comparison(config: dict, mode: str, test_subject=None):
     )
 
     summary_rows = []
-    all_per_class_rows = []
+    confusion_summary_rows = []
     model_dirs = {}
 
     print("\n[2/3] Training models...")
@@ -194,7 +208,7 @@ def run_comparison(config: dict, mode: str, test_subject=None):
             logger,
         )
         summary_rows.append(result["summary"])
-        all_per_class_rows.extend(result["per_class"])
+        confusion_summary_rows.append(result["confusion_summary"])
         model_dirs[model_name] = result["model_dir"]
 
         if device.type == "cuda":
@@ -203,17 +217,50 @@ def run_comparison(config: dict, mode: str, test_subject=None):
     print("\n[3/3] Aggregating results and generating comparison plots...")
     aggregate_models_metrics(summary_rows, output_root / "all_models_metrics.csv")
     aggregate_confusion_metrics(
-        all_per_class_rows, output_root / "all_models_confusion_metrics.csv"
+        confusion_summary_rows, output_root / "all_models_confusion_metrics.csv"
     )
 
     from utils.io_utils import load_train_logs
+    from utils.plotting import DEFAULT_PAPER_MODELS
 
     train_logs = load_train_logs(model_dirs)
     if train_logs:
-        plot_paper_validation_curves(train_logs, output_root)
+        curve_plot = config.get("experiment", {}).get("curve_plot", {})
+        plot_paper_validation_curves(
+            train_logs,
+            output_root,
+            model_names=[m for m in DEFAULT_PAPER_MODELS if m in model_dirs]
+            or list(model_dirs.keys()),
+            smooth=curve_plot.get("smooth", False),
+            smooth_window=curve_plot.get("smooth_window", 7),
+        )
 
     print(f"\nAll comparison outputs saved to: {output_root.resolve()}")
     return summary_rows
+
+
+def run_all_sampling_rate_comparisons(
+    base_config: dict,
+    mode: str,
+    test_subject=None,
+    filter_hz: Optional[int] = None,
+):
+    """Run model comparison for each configured sampling rate."""
+    jobs = list_sampling_rate_configs(base_config, filter_hz=filter_hz)
+    all_rate_results = {}
+
+    for hz, config in jobs:
+        results = run_comparison(config, mode, test_subject)
+        all_rate_results[hz] = results
+
+    if len(jobs) > 1:
+        summary_path = save_cross_sampling_rate_summary(
+            Path(base_config["paths"]["output_dir"]),
+            all_rate_results,
+        )
+        print(f"\nCross-rate summary saved to: {summary_path.resolve()}")
+
+    return all_rate_results
 
 
 def main():
@@ -228,12 +275,20 @@ def main():
         choices=["subject_dependent", "subject_independent"],
     )
     parser.add_argument("--test_subject", type=int, default=None)
+    parser.add_argument(
+        "--sampling-rate",
+        type=int,
+        default=None,
+        help="Run only one sampling rate (Hz), e.g. 200, 500, 1000",
+    )
     args = parser.parse_args()
 
     try:
         config = load_config(args.config)
         mode = args.mode or config["validation"]["mode"]
-        run_comparison(config, mode, args.test_subject)
+        run_all_sampling_rate_comparisons(
+            config, mode, args.test_subject, filter_hz=args.sampling_rate
+        )
     except FileNotFoundError as e:
         print(f"\nError: {e}", file=sys.stderr)
         sys.exit(1)

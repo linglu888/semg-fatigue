@@ -64,7 +64,7 @@ from evaluation.metrics import (
 
     plot_training_history,
 
-    plot_window_rpe_distribution,
+    plot_window_rmf_distribution,
 
 )
 
@@ -87,6 +87,8 @@ from preprocessing.dataset import PreprocessedSEMGFatigueDataset
 from training.trainer import Trainer, compute_class_weights
 
 from utils.config import load_config
+
+from utils.sampling_rate import format_sampling_rate_banner, list_sampling_rate_configs
 
 from utils.device import format_device, get_device
 
@@ -418,9 +420,9 @@ def run_pipeline(config, mode, test_subject=None):
 
         print(f"      LOSO 测试受试者: {loso_subject}")
 
-    dist_path = output_dir / "window_rpe_distribution.png"
+    dist_path = output_dir / "window_rmf_distribution.png"
 
-    plot_window_rpe_distribution(
+    plot_window_rmf_distribution(
 
         all_windows,
 
@@ -430,7 +432,7 @@ def run_pipeline(config, mode, test_subject=None):
 
     )
 
-    print(f"      窗口-RPE 分布图已保存: {dist_path}")
+    print(f"      窗口-rmf 分布图已保存: {dist_path}")
 
 
 
@@ -653,6 +655,12 @@ def main():
         action="store_true",
         help="强制开启陷波滤波",
     )
+    parser.add_argument(
+        "--sampling-rate",
+        type=int,
+        default=None,
+        help="仅运行指定采样率 (Hz)，例如 200 / 500 / 1000",
+    )
     args = parser.parse_args()
 
     try:
@@ -660,7 +668,12 @@ def main():
         _apply_preprocessing_cli_overrides(config, args)
         mode = args.mode or config["validation"]["mode"]
 
-        run_pipeline(config, mode, args.test_subject)
+        jobs = list_sampling_rate_configs(config, filter_hz=args.sampling_rate)
+        for hz, rate_config in jobs:
+            print("\n" + "#" * 70)
+            print(format_sampling_rate_banner(hz, rate_config))
+            print("#" * 70)
+            run_pipeline(rate_config, mode, args.test_subject)
 
     except FileNotFoundError as e:
 

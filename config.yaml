@@ -28,11 +28,28 @@ preprocessing:
   subject_normalization:
     enabled: false  # true: per-subject z-score; false: global scaler on train windows
 
-# Segmentation
+# Segmentation (defaults; each sampling rate may override in sampling_rates.rates)
 segmentation:
   window_length_ms: 2000
   overlap_ratio: 0.5
-  # Derived: window_length=1000 samples, stride=500 samples at 1000 Hz
+
+# Multi sampling-rate experiments (200 / 500 / 1000 Hz)
+sampling_rates:
+  enabled: false
+  output_subdir_pattern: "sr_{hz}hz"
+  rates:
+    - hz: 1000
+      root_dir: "D:/4-OYMotion/oym8CHWave_V1.1-2-g217108b/oym8CHWave_V1.1-2-g217108b/弯举样本/弯举分割后/raw_data"
+      window_length_ms: 1400
+      overlap_ratio: 0.5
+    - hz: 500
+      root_dir: "D:/3-思知瑞臂环/串口助手/分割后/split_data"
+      window_length_ms: 2800
+      overlap_ratio: 0.5
+    - hz: 200
+      root_dir: "D:/2-研究课题/2-研究课题/myo/myo_data_recordings/分割后/split_data"
+      window_length_ms: 7000
+      overlap_ratio: 0.5
 
 # Feature mode: "raw" or "feature"
 input_mode: "raw"
@@ -124,8 +141,8 @@ training:
   cuda_device: 0
   batch_size: 64
   num_epochs: 300
-  learning_rate: 0.001  #0.001
-  weight_decay: 0.0005  #0.0005
+  learning_rate: 0.0012  #0.001
+  weight_decay: 0.001  #0.0005
   use_class_weights: true
 
   loss:
@@ -179,11 +196,16 @@ explainability:
 # Multi-model comparison experiment
 experiment:
   run_all_models: false
+  curve_plot:
+    smooth: false
+    smooth_window: 7
   models:
     #- "1D-CNN"
     #- "CNN-LSTM"
     #- "CNN-GRU"
-    - "TCN"
+    #- "TCN"
+    - "Circular-TCN"
+    #- "TCN-LSTM"
     #- "InceptionTime"
     #- "CNN-Transformer"
     #- "CNN-LSTM-CBAM"
@@ -210,10 +232,33 @@ models_config:
     dropout: 0.15
 
   "TCN":
-    num_channels: [64, 96]  #64, 96
+    num_channels: [64, 96]
     kernel_size: 5
     dilations: [1, 2]
-    dropout: 0.15
+    dropout: 0.2
+
+  "Circular-TCN":
+    num_channels: [64, 128]  #64,128
+    kernel_size: 3  #5
+    dilations: [1, 2]  #[1, 2]
+    dropout: 0.08  #0.18
+    circular:
+      enabled: true
+      method: circular_padding
+      kernel_size: 3
+
+  "TCN-LSTM":
+    num_channels: [64, 96]
+    kernel_size: 5
+    dilations: [1, 2]
+    hidden_size: 96
+    num_layers: 1
+    bidirectional: true
+    dropout: 0.18
+    circular:
+      enabled: false
+      method: circular_padding
+      kernel_size: 3
 
   "InceptionTime":
     num_blocks: 3

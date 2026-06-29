@@ -82,13 +82,13 @@ def evaluate_model(
     return metrics, y_true, y_pred, y_prob
 
 
-def plot_window_rpe_distribution(
+def plot_window_rmf_distribution(
     samples,
     save_path: str,
     num_classes: int = 5,
-    title: str = "Window Count by RPE Level (0-4)",
+    title: str = "Window Count by RMF Level (0-4)",
 ) -> None:
-    """Bar chart of window counts per RPE/fatigue level with count labels on bars."""
+    """Bar chart of window counts per RMF/fatigue level with count labels on bars."""
     from collections import Counter
 
     counts = Counter(int(s[1]) for s in samples)
@@ -99,7 +99,7 @@ def plot_window_rpe_distribution(
     colors = plt.cm.Blues(np.linspace(0.45, 0.85, num_classes))
     bars = plt.bar([str(level) for level in levels], values, color=colors, edgecolor="#333333", linewidth=0.6)
 
-    plt.xlabel("RPE")
+    plt.xlabel("RMF")
     plt.ylabel("Window Count")
     plt.title(title)
     plt.xticks(levels, [str(level) for level in levels])

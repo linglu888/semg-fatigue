@@ -12,6 +12,7 @@ from torch.utils.data import DataLoader, TensorDataset
 from evaluation.comparison_metrics import (
     aggregate_confusion_metrics,
     aggregate_models_metrics,
+    compute_averaged_confusion_metrics,
     compute_extended_metrics,
     compute_per_class_confusion_metrics,
     save_confusion_matrix_csv,
@@ -116,7 +117,9 @@ def test_one_epoch_and_io(config, device):
         print(f"  [OK] Evaluation metrics: acc={metrics['accuracy']:.4f}")
 
         # Aggregate CSV
-        per_class = compute_per_class_confusion_metrics(metrics["confusion_matrix"], model_name)
+        avg_confusion = compute_averaged_confusion_metrics(
+            metrics["confusion_matrix"], model_name
+        )
         summary = [{
             "model": model_name,
             "accuracy": metrics["accuracy"],
@@ -131,7 +134,7 @@ def test_one_epoch_and_io(config, device):
         }]
         root = Path(tmp)
         aggregate_models_metrics(summary, root / "all_models_metrics.csv")
-        aggregate_confusion_metrics(per_class, root / "all_models_confusion_metrics.csv")
+        aggregate_confusion_metrics([avg_confusion], root / "all_models_confusion_metrics.csv")
 
         logs = {model_name: pd.read_csv(out_dir / "train_log.csv")}
         plot_all_models_loss_curve(logs, root / "all_models_loss_curve.png")

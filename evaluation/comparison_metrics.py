@@ -94,6 +94,21 @@ def compute_per_class_confusion_metrics(
     return rows
 
 
+def compute_averaged_confusion_metrics(
+    cm: np.ndarray,
+    model_name: str,
+) -> Dict:
+    """Macro-averaged metrics from confusion matrix (one summary row per model)."""
+    per_class = compute_per_class_confusion_metrics(cm, model_name)
+    return {
+        "model": model_name,
+        "accuracy": float(np.trace(cm) / cm.sum()),
+        "precision_macro": float(np.mean([r["precision"] for r in per_class])),
+        "recall_macro": float(np.mean([r["recall"] for r in per_class])),
+        "f1_macro": float(np.mean([r["f1_score"] for r in per_class])),
+    }
+
+
 def save_confusion_matrix_csv(cm: np.ndarray, save_path: Path) -> None:
     """Save confusion matrix as CSV with row/col labels 0..N-1."""
     save_path = Path(save_path)
@@ -125,12 +140,54 @@ def aggregate_models_metrics(rows: List[Dict], save_path: Path) -> pd.DataFrame:
     return df
 
 
+def load_confusion_matrix_csv(load_path: Path) -> np.ndarray:
+    """Load confusion matrix saved by save_confusion_matrix_csv."""
+    load_path = Path(load_path)
+    df = pd.read_csv(load_path, index_col=0)
+    return df.to_numpy(dtype=int)
+
+
+def aggregate_confusion_metrics_from_dirs(
+    comparison_dir: Path,
+    model_names: List[str],
+    save_path: Path,
+) -> pd.DataFrame:
+    """Build all_models_confusion_metrics.csv with one averaged row per model."""
+    comparison_dir = Path(comparison_dir)
+    rows: List[Dict] = []
+    missing = []
+
+    for model_name in model_names:
+        cm_path = comparison_dir / model_name / "confusion_matrix.csv"
+        if not cm_path.exists():
+            missing.append(model_name)
+            continue
+        cm = load_confusion_matrix_csv(cm_path)
+        rows.append(compute_averaged_confusion_metrics(cm, model_name))
+
+    if missing:
+        raise FileNotFoundError(
+            f"Missing confusion_matrix.csv for models: {missing}"
+        )
+    if not rows:
+        raise ValueError("No confusion matrix rows to aggregate.")
+
+    return aggregate_confusion_metrics(rows, save_path)
+
+
 def aggregate_confusion_metrics(
     all_rows: List[Dict], save_path: Path
 ) -> pd.DataFrame:
-    """Save all_models_confusion_metrics.csv."""
+    """Save all_models_confusion_metrics.csv (one macro-averaged row per model)."""
     save_path = Path(save_path)
     save_path.parent.mkdir(parents=True, exist_ok=True)
-    df = pd.DataFrame(all_rows)
+    columns = [
+        "model",
+        "accuracy",
+        "precision_macro",
+        "recall_macro",
+        "f1_macro",
+    ]
+    df = pd.DataFrame(all_rows)[columns]
     df.to_csv(save_path, index=False, encoding="utf-8-sig")
     return df

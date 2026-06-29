@@ -18,6 +18,25 @@ FILENAME_PATTERN = re.compile(
     r"(?P<subject_id>\d+)_(?P<weight>[\d.]+)_(?P<fatigue_type>[a-zA-Z]+)_fatigue_(?P<fatigue_level>\d+)_data\.csv"
 )
 
+_CSV_ENCODINGS = ("utf-8", "utf-8-sig", "gbk", "gb2312", "latin1")
+
+
+def read_emg_dataframe(file_path: str) -> pd.DataFrame:
+    """Read EMG CSV with encoding fallback (UTF-8 / GBK common on Windows)."""
+    last_error: Optional[UnicodeDecodeError] = None
+    for encoding in _CSV_ENCODINGS:
+        try:
+            return pd.read_csv(file_path, encoding=encoding)
+        except UnicodeDecodeError as exc:
+            last_error = exc
+    raise UnicodeDecodeError(
+        last_error.encoding if last_error else "unknown",
+        last_error.object if last_error else b"",
+        last_error.start if last_error else 0,
+        last_error.end if last_error else 0,
+        f"Failed to decode {file_path} with encodings: {_CSV_ENCODINGS}",
+    )
+
 
 def build_file_index(root_dir: str) -> pd.DataFrame:
     """
@@ -25,9 +44,22 @@ def build_file_index(root_dir: str) -> pd.DataFrame:
 
     Returns columns: file_path, subject_id, weight, fatigue_type, fatigue_level
     """
-    root = Path(root_dir)
+    root = Path(root_dir).expanduser()
+    if not root.is_absolute():
+        root = (Path.cwd() / root).resolve()
+    else:
+        root = root.resolve()
+
     if not root.exists():
-        raise FileNotFoundError(f"Dataset root not found: {root_dir}")
+        parent = root.parent
+        hint = ""
+        if parent.exists():
+            siblings = [p.name for p in parent.iterdir() if p.is_dir()]
+            hint = f" Parent exists; subfolders: {siblings[:10]}"
+        raise FileNotFoundError(
+            f"Dataset root not found: {root_dir} "
+            f"(resolved: {root}).{hint}"
+        )
 
     records: List[Dict] = []
     for csv_path in root.rglob("*_data.csv"):
@@ -55,21 +87,73 @@ def build_file_index(root_dir: str) -> pd.DataFrame:
     return df
 
 
+def _find_emg_channel_columns(df: pd.DataFrame, num_channels: int) -> List[str]:
+    """Resolve EMG channel column names (emg1..emg8 preferred, CH1..CH8 fallback)."""
+    lower_map = {str(col).lower(): col for col in df.columns}
+    emg_cols = [lower_map.get(f"emg{i}") for i in range(1, num_channels + 1)]
+    if all(col is not None for col in emg_cols):
+        return emg_cols
+
+    ch_cols = [f"CH{i}" for i in range(1, num_channels + 1)]
+    if all(col in df.columns for col in ch_cols):
+        return ch_cols
+
+    skip_tokens = (
+        "timestamp",
+        "datetime",
+        "absolute",
+        "fatigue",
+        "participant",
+        "gender",
+        "age",
+        "weight",
+        "height",
+        "dumbbell",
+        "exercise",
+        "experiment",
+        "acc_",
+        "gyro_",
+        "angle_",
+        "battery",
+        "relative",
+    )
+    numeric_cols: List[str] = []
+    for col in df.columns:
+        name = str(col).lower()
+        if any(token in name for token in skip_tokens):
+            continue
+        series = pd.to_numeric(df[col], errors="coerce")
+        if series.notna().sum() == 0:
+            continue
+        numeric_cols.append(col)
+        if len(numeric_cols) >= num_channels:
+            break
+
+    if len(numeric_cols) >= num_channels:
+        return numeric_cols[:num_channels]
+
+    raise ValueError(
+        f"Could not find {num_channels} EMG channels in CSV. "
+        f"Columns: {list(df.columns)}"
+    )
+
+
 def load_emg_csv(file_path: str, num_channels: int = 8) -> np.ndarray:
     """
     Load 8-channel sEMG from CSV.
 
+    Supports emg1..emg8 (OYMotion / Myo) and CH1..CHn column naming.
     Returns array of shape [num_samples, num_channels].
     """
-    df = pd.read_csv(file_path)
-    channel_cols = [f"CH{i}" for i in range(1, num_channels + 1)]
+    df = read_emg_dataframe(file_path)
+    channel_cols = _find_emg_channel_columns(df, num_channels)
+    signal = df[channel_cols].apply(pd.to_numeric, errors="coerce").values.astype(np.float32)
 
-    if all(col in df.columns for col in channel_cols):
-        signal = df[channel_cols].values.astype(np.float32)
-    elif df.shape[1] >= num_channels:
-        signal = df.iloc[:, :num_channels].values.astype(np.float32)
-    else:
-        raise ValueError(f"Expected at least {num_channels} channels in {file_path}")
+    if signal.shape[1] != num_channels:
+        raise ValueError(f"Expected {num_channels} channels in {file_path}")
+
+    if np.isnan(signal).any():
+        raise ValueError(f"Non-numeric EMG values found in {file_path}")
 
     return signal
 

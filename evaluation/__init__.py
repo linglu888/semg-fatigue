@@ -7,7 +7,7 @@ from evaluation.metrics import (
     plot_confusion_matrix,
     plot_roc_curves,
     plot_training_history,
-    plot_window_rpe_distribution,
+    plot_window_rmf_distribution,
 )
 
 __all__ = [
@@ -17,5 +17,5 @@ __all__ = [
     "plot_confusion_matrix",
     "plot_roc_curves",
     "plot_training_history",
-    "plot_window_rpe_distribution",
+    "plot_window_rmf_distribution",
 ]
